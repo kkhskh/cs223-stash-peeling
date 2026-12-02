@@ -19,7 +19,8 @@ anything built on it.
 | `src/heuristics.py` | yes | the incremental bucket version of the degree-2 rule and the S>0 pruning variant of the cascade rule were the assistant's additions |
 | `src/exact_solver.py` | yes | the counting lower bound (F3) and the exact ≤2 branch test (F5) were the assistant's additions, not in the proposal |
 | `src/experiments.py` | yes | parameter choices (loads, sizes, repetitions) were the assistant's |
-| `tests/*` | yes | 477 test cases |
+| `tests/*` | yes | 525 test cases (477 original + 48 for the extensions) |
+| `src/extensions.py` | yes | added in the follow-up session (E6, E7) |
 | `ANALYSIS.md` | yes (draft) | numbers are copied from the CSVs the code produced; the interpretation needs your own judgement |
 
 ## Key prompt (abridged)
@@ -60,6 +61,13 @@ instruction *not* to implement that second project.
    * the rare low-load cores were described as "2-edge accidents"; they are mostly giant
      cores with opt = 1.
    Treat every number in ANALYSIS.md as something to re-check against `results/*.csv`.
+
+6. Follow-up session (2026-12-02). At the student's request the assistant added
+   `src/extensions.py` (E6: critical-window scaling with probit fits; E7: full cascade
+   profiles of near-critical cores) and `tests/test_extensions.py` (48 tests). It also
+   noticed that the original E1 window-width claim was limited by the grid resolution,
+   and corrected it in ANALYSIS.md §6. The Dembo–Montanari finite-size-scaling reference
+   in §10 is cited from memory and must be checked.
 
 ## What you must verify independently
 

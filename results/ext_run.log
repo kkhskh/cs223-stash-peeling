@@ -1,0 +1,44 @@
+[04:06:08] E6-peel m=1000: 13 x-values x 200 trials in 2.6s
+[04:06:18] E6-peel m=4000: 13 x-values x 200 trials in 10.4s
+[04:07:11] E6-peel m=16000: 13 x-values x 200 trials in 52.6s
+[04:12:20] E6-peel m=64000: 13 x-values x 200 trials in 309.7s
+[04:12:21] E6 m=1000 x=-2 (alpha=0.7550): 120 graphs in 0.8s
+[04:12:22] E6 m=1000 x=-1 (alpha=0.7870): 120 graphs in 1.0s
+[04:12:23] E6 m=1000 x=-0.5 (alpha=0.8030): 120 graphs in 1.3s
+[04:12:25] E6 m=1000 x=0 (alpha=0.8180): 120 graphs in 1.5s
+[04:12:27] E6 m=1000 x=0.5 (alpha=0.8340): 120 graphs in 1.8s
+[04:12:29] E6 m=1000 x=1 (alpha=0.8500): 120 graphs in 2.2s
+[04:12:32] E6 m=1000 x=2 (alpha=0.8820): 120 graphs in 2.9s
+[04:12:34] E6 m=4000 x=-2 (alpha=0.7867): 60 graphs in 2.0s
+[04:12:36] E6 m=4000 x=-1 (alpha=0.8027): 60 graphs in 2.0s
+[04:12:39] E6 m=4000 x=-0.5 (alpha=0.8105): 60 graphs in 2.7s
+[04:12:42] E6 m=4000 x=0 (alpha=0.8185): 60 graphs in 3.8s
+[04:12:47] E6 m=4000 x=0.5 (alpha=0.8263): 60 graphs in 4.3s
+[04:12:51] E6 m=4000 x=1 (alpha=0.8343): 60 graphs in 4.5s
+[04:12:56] E6 m=4000 x=2 (alpha=0.8500): 60 graphs in 4.7s
+[04:13:01] E6 m=16000 x=-2 (alpha=0.8027): 30 graphs in 5.3s
+[04:13:06] E6 m=16000 x=-1 (alpha=0.8106): 30 graphs in 5.2s
+[04:13:13] E6 m=16000 x=-0.5 (alpha=0.8145): 30 graphs in 6.4s
+[04:13:21] E6 m=16000 x=0 (alpha=0.8185): 30 graphs in 8.4s
+[04:13:30] E6 m=16000 x=0.5 (alpha=0.8224): 30 graphs in 9.2s
+[04:13:40] E6 m=16000 x=1 (alpha=0.8264): 30 graphs in 9.5s
+[04:13:50] E6 m=16000 x=2 (alpha=0.8343): 30 graphs in 10.1s
+[04:14:01] E6 m=64000 x=-2 (alpha=0.8106): 12 graphs in 10.9s
+[04:14:15] E6 m=64000 x=-1 (alpha=0.8145): 12 graphs in 13.6s
+[04:14:26] E6 m=64000 x=-0.5 (alpha=0.8165): 12 graphs in 11.4s
+[04:14:43] E6 m=64000 x=0 (alpha=0.8185): 12 graphs in 17.4s
+[04:15:05] E6 m=64000 x=0.5 (alpha=0.8205): 12 graphs in 22.1s
+[04:15:30] E6 m=64000 x=1 (alpha=0.8224): 12 graphs in 24.7s
+[04:15:53] E6 m=64000 x=2 (alpha=0.8264): 12 graphs in 22.7s
+[04:15:54] E7 m=1000 alpha=0.81: profiled 40 nonempty cores (83 graphs) in 0.6s
+[04:15:54] E7 m=1000 alpha=0.82: profiled 40 nonempty cores (56 graphs) in 0.3s
+[04:15:54] E7 m=1000 alpha=0.83: profiled 40 nonempty cores (45 graphs) in 0.2s
+[04:15:58] E7 m=4000 alpha=0.815: profiled 40 nonempty cores (73 graphs) in 4.4s
+/home/user/stash_project/src/extensions.py:364: RuntimeWarning: Mean of empty slice
+  nonkiller_S_mean=float(ss[~killer].mean()),
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+[04:16:01] E7 m=4000 alpha=0.82: profiled 40 nonempty cores (52 graphs) in 2.6s
+[04:16:02] E7 m=4000 alpha=0.825: profiled 40 nonempty cores (46 graphs) in 1.2s
+[04:16:28] E7 m=16000 alpha=0.82: profiled 40 nonempty cores (44 graphs) in 25.3s
+[04:16:36] extensions analysis written to results/ext; width exponent fit -0.481

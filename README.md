@@ -31,6 +31,15 @@ python -m src.experiments --preset standard
 | `standard` | `results/` | see `results/run_metadata.json` (`wall_seconds`) |
 | `large` | `results/large/` | not run; several hours, adds m = 64000 to E2 and m = 256000 to E1 |
 
+Extension experiments E6 (critical-window scaling) and E7 (cascade anatomy of fragile
+cores), added later:
+
+```bash
+python -m src.extensions --preset standard
+```
+
+(about 10 minutes; outputs in `results/ext/`; `--preset smoke` takes a few seconds).
+
 `python -m src.experiments --preset standard --analyze-only` rebuilds every summary table and
 figure from the raw CSVs without re-running experiments. `--only e1,e2` runs a subset.
 Everything is single-threaded on purpose, so the timings aren't distorted by parallel
@@ -44,7 +53,8 @@ src/peeling.py       queue-based 2-peeling, naive reference peeler, vectorised r
 src/heuristics.py    Algorithms A (random), B (degree-2), C (cascade: full / sampled / pruned)
 src/exact_solver.py  h(G) for d=2, counting lower bound, exact enumeration, exact <=2 branch test
 src/experiments.py   E1-E5 + professor-critique analysis, CSVs, figures, CLI
-tests/               477 pytest cases (correctness only; no timing assertions)
+src/extensions.py    E6/E7 extension experiments
+tests/               525 pytest cases (correctness only; no timing assertions)
 results/             raw_results.csv, summary_results.csv, other summaries, figures/
 ```
 

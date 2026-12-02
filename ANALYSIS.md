@@ -37,6 +37,10 @@ was estimated by hand.*
   it (at m ≥ 4000), ≥ 98.8% of graphs succeed with ≤ 1 stashed edge, even under random
   stashing. Above it, every rule fails and stash/m is
   constant in m.
+* **Extensions (§10).** The transition window has width ∝ m^(−1/2) (fitted slope −0.48),
+  so the loads where heuristic choice matters shrink at that rate. Near-critical cores have
+  all-or-nothing cascades: an edge either triggers a tiny cascade or destroys the whole
+  core. When such "killer" edges exist, they make up a median 8–25% of core edges.
 * **Verdict on the professor's criticism: largely supported.** The new nuances: (i) the
   window effect is large while it lasts; (ii) giant near-critical cores are often
   destroyed by a single edge; (iii) whether the *optimum* (not the heuristics) is linear
@@ -150,7 +154,8 @@ simulated cascade of every rejected candidate. Machine-independent operation cou
 
 ## 4. What was independently tested
 
-`python -m pytest -q` → **477 passed** (run in this session). Correctness tests only; no
+`python -m pytest -q` → **525 passed** (run in this session; 477 for the original modules,
+plus 48 for `src/extensions.py`). Correctness tests only; no
 timing assertions.
 
 * **Generator:** shape, distinct vertices, range, seed reproducibility, CSR incidence,
@@ -218,8 +223,10 @@ for components of up to 6000 edges (singletons) and 800 edges (pairs).
 | 64000 | 0.8177 | 0.814 – 0.822 | 0.008 |
 
 * The empirical midpoint moves up toward the literature value 0.8185 as m grows. The width
-  roughly halves each time m quadruples, which is *consistent with* an m^(-1/2)
-  critical window. Four sizes do not establish a scaling law.
+  shrinks by factors 1.95, 1.67 and 1.5 per quadrupling of m. **Caution:** the E1 load grid
+  has spacing 0.005, while the window at m = 64000 is only ~0.008 wide, so the large-m
+  widths are limited by grid resolution. E6 (§10) re-measures the window on a grid scaled
+  with √m and fits it properly.
 * **Nonempty cores are bimodal.** Of 12,743 nonempty 3-uniform cores in E1, only 9 had ≤ 50
   edges: eight were the 2-edge core formed by a duplicated triple, and one had 4 edges. All
   others had ≳ 170 edges. At α ≥ 0.825 the median nonempty core already holds ~40% of the
@@ -503,3 +510,95 @@ What still requires investigation before switching:
 Neither project is automatically superior. The stash project now has a finished,
 tested, reproducible implementation with a clear (mostly negative) answer. The alternative
 has a potentially stronger motivation, which must still be verified.
+
+## 10. Extension experiments (added after the first analysis)
+
+Run with `python -m src.extensions --preset standard` (code `src/extensions.py`, tests
+`tests/test_extensions.py`, outputs `results/ext/`). Wall time ≈ 10.5 minutes, of which
+5 minutes is the m = 64000 peelability sweep. Nothing was discarded.
+`e7_summary.csv` lists every generated graph that was skipped because its core was empty.
+
+### E6 — critical-window scaling (`results/ext/figures/window_scaling.png`)
+
+![window](results/ext/figures/window_scaling.png)
+
+Loads were placed at α = α_c + x/√m with α_c = 0.818469. The peelability sweep used 13
+values of x in [−3, 3] with 200 graphs each, at m ∈ {1000, 4000, 16000, 64000}. The
+heuristic and exact sweep used 7 values of x with 120 / 60 / 30 / 12 graphs. A probit curve
+P(peelable) = Φ((α₀ − α)/σ) was fitted by maximum likelihood per m, with 200 parametric
+bootstrap refits for the CIs (`e6_probit_fits.csv`):
+
+| m | centre α₀ [95% CI] | α₀ − α_c | width σ [95% CI] | σ·√m |
+|---|---|---|---|---|
+| 1000 | 0.8081 [0.8064, 0.8096] | −0.0104 | 0.0145 [0.0132, 0.0159] | 0.46 |
+| 4000 | 0.8147 [0.8139, 0.8154] | −0.0038 | 0.0074 [0.0067, 0.0080] | 0.47 |
+| 16000 | 0.8168 [0.8164, 0.8172] | −0.0017 | 0.0039 [0.0035, 0.0043] | 0.49 |
+| 64000 | 0.8180 [0.8178, 0.8182] | −0.0005 | 0.0019 [0.0018, 0.0021] | 0.49 |
+
+* **Width.** A least-squares fit of log σ against log m gives slope **−0.48**, and σ·√m is
+  nearly constant (0.46–0.49). The window width is consistent with **m^(−1/2)** over a
+  64× range of m. This replaces the resolution-limited E1 estimate.
+* **Centre.** The centre approaches α_c from below, and faster than the width shrinks:
+  log-log slope ≈ −0.73 across the four points. So in the x coordinate the curves shift
+  slightly right as m grows; they do not collapse exactly. A shift decaying faster than
+  m^(−1/2) is in line with published finite-size-scaling results for random-hypergraph
+  cores (Dembo–Montanari). *That citation and its exact exponent need checking; they were
+  not read in this session.*
+* **The heuristic gain is a window phenomenon of fixed width in x.** The gain in
+  P(stash ≤ 4) of cascade-64 over random peaks at x = 0 at every m: +0.29, +0.35, +0.21 and
+  +0.14 for m = 1000, 4000, 16000 and 64000. It is ≤ 0.04 for |x| ≥ 1 at m ≤ 4000, and
+  never exceeds 0.11 at |x| ≥ 1 at any m. Since the window in α is ∝ m^(−1/2), **the range
+  of loads where the heuristic matters shrinks like m^(−1/2)**. Whether the *peak* gain
+  also shrinks is not established: the m = 16000 and 64000 points rest on 30 and 12 graphs.
+* **Single-edge removability persists in the scaled window.** P(opt = 1 | nonempty core)
+  at x = 0 is 0.45, 0.32, 0.28 and 0.29 (91, 44, 18 and 7 nonempty cores). At x = −0.5 it
+  is 0.51, 0.58 and 0.50 for m ≤ 16000. It is decided exactly for every core (0 UNKNOWN).
+  So the fragile-core phenomenon does not visibly vanish as m grows, at matched x. With so
+  few large-m graphs, "approaches a constant ≈ 0.3" is a hypothesis, not a finding.
+
+### E7 — anatomy of fragile cores (`results/ext/figures/fragility.png`)
+
+![fragility](results/ext/figures/fragility.png)
+
+For 40 nonempty cores in each of 7 near-threshold cells, C(e) was computed for **every**
+core edge, 280 cores in all (`e7_graphs.csv`, `e7_summary.csv`).
+
+| m | α | mean core edges | P(has a killer edge) [95% CI] | median killer fraction, if any | P(killer \| max S), if any |
+|---|---|---|---|---|---|
+| 1000 | 0.81 | 343 | 0.53 [0.38, 0.67] | 25% | 0.47 |
+| 1000 | 0.82 | 373 | 0.18 [0.09, 0.32] | 20% | 0.51 |
+| 1000 | 0.83 | 408 | 0.08 [0.03, 0.20] | 22% | 0.48 |
+| 4000 | 0.815 | 1343 | 0.38 [0.24, 0.53] | 18% | 0.42 |
+| 4000 | 0.82 | 1372 | 0.35 [0.22, 0.50] | 13% | 0.30 |
+| 4000 | 0.825 | 1488 | 0.08 [0.03, 0.20] | 18% | 0.28 |
+| 16000 | 0.82 | 5428 | 0.23 [0.12, 0.38] | 8% | 0.20 |
+
+(A *killer* is an edge with C(e) = |core| − 1, i.e. stashing it alone peels everything.)
+
+* **All-or-nothing cascades.** Across all cells, 61–78% of core edges have C(e) ≤ 10. In
+  the pooled histogram, no edge has a relative cascade size between 0.30 and 0.95 (histogram
+  bins of width 0.05). An
+  edge either triggers a small local cascade or dissolves the entire giant core. This is
+  the mechanism behind the earlier observation that one well-chosen edge can remove a core
+  of thousands of edges.
+* **Killers, when they exist, are not rare.** The median is 8–25% of core edges. So random
+  stashing is not doomed when a killer exists: it hits one with that per-step probability
+  (absent intervening changes). Its large stashes come from the cores *without* killers,
+  and from non-killer stashes that change the core.
+* **The degree-2 score is a weak killer detector.** Killers average S ≈ 2.0 versus ≈ 1.3
+  for non-killers. But among edges with the maximum S, only 20–51% are killers, falling as
+  m grows (0.20 at m = 16000). This explains why the degree-2 rule sits between random and
+  cascade search near the threshold: it enriches for killers without identifying them,
+  which only an explicit cascade simulation does.
+* One core (m = 4000, α = 0.82) had *every* edge as a killer.
+
+### What the extensions change in the conclusions
+
+1. The claim that "the window where heuristic choice matters shrinks with m" is now
+   quantitative: the window width is ∝ m^(−1/2) (slope −0.48, σ√m ≈ 0.47–0.49). The E1
+   wording has been corrected accordingly (§6).
+2. The fragile-core observation now has a mechanism: all-or-nothing cascades with a
+   sizable killer fraction. It also has a scaling picture: P(opt = 1 | nonempty) ≈ 0.3–0.5
+   near x ≈ 0 at every m tested.
+3. The verdict in §7 is unchanged. Heuristic choice matters only within O(m^(−1/2)) of the
+   threshold, which a designer avoids with a vanishing fraction of extra space.
