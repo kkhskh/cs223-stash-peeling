@@ -1,0 +1,2 @@
+core_bin,n_graphs,random_mean,degree2_mean,best_mean,saved_vs_random,saved_vs_random_lo,saved_vs_random_hi,saved_vs_degree2,frac_graphs_improved
+101-1000,47,39.82269503546099,31.138297872340427,28.638297872340427,11.184397163120565,9.262056737588653,13.319148936170214,2.5,1.0

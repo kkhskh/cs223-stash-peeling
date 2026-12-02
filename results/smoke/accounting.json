@@ -1,0 +1,12 @@
+{
+  "e1_graphs": 480,
+  "e2_runs": 720,
+  "e2_graphs": 60,
+  "e2_timeouts": 0,
+  "e2_incomplete": 0,
+  "e2_verification_failures": 0,
+  "e3_runs": 1000,
+  "e3_graphs": 100,
+  "e3_unknown_graphs": 28,
+  "e3_timeouts": 0
+}
