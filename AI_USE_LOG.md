@@ -21,6 +21,7 @@ anything built on it.
 | `src/experiments.py` | yes | parameter choices (loads, sizes, repetitions) were the assistant's |
 | `tests/*` | yes | 525 test cases (477 original + 48 for the extensions) |
 | `src/extensions.py` | yes | added in the follow-up session (E6, E7) |
+| `paper/paper.tex` | yes (first draft) | prose is AI-written; rewrite before submitting |
 | `ANALYSIS.md` | yes (draft) | numbers are copied from the CSVs the code produced; the interpretation needs your own judgement |
 
 ## Key prompt (abridged)
@@ -68,6 +69,18 @@ instruction *not* to implement that second project.
    noticed that the original E1 window-width claim was limited by the grid resolution,
    and corrected it in ANALYSIS.md §6. The Dembo–Montanari finite-size-scaling reference
    in §10 is cited from memory and must be checked.
+
+7. Paper draft (2026-12-03). At the student's request ("start drafting the paper from the
+   outline") the assistant wrote a complete first draft of the report, `paper/paper.tex`
+   (compiled to `paper/paper.pdf`). **The prose of that draft is AI-generated.** It carries
+   a visible banner and red `[VERIFY]` / `[STUDENT]` notes; the CS223 guide says reports
+   largely taken from prompt outputs may be graded much lower, so it must be rewritten in
+   the student's own words. While checking figure captions, the assistant found that the
+   d = 2 reference curve in `peeling_transition.png` and in ANALYSIS.md §6 used the
+   simple-graph limit √(1−2α)e^(α+α²), although the model keeps multi-edges (double edges
+   are 2-cycles). The correct limit is √(1−2α)e^α, which matches the data (e.g. 0.855 vs
+   0.854 at α = 0.3, m = 16000). The plotting code, figure and ANALYSIS.md were corrected;
+   no CSV changed.
 
 ## What you must verify independently
 

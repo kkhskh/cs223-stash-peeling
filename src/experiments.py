@@ -617,8 +617,8 @@ def make_figures(out, e1s, e2s, e3s, prof, paired):
         x = [r["alpha"] for r in cr]
         axs[2].plot(x, [r["P_peelable"] for r in cr], "-o", ms=3, lw=1.5, color=seq[2 + 2 * i], label=f"m={m}")
     xx = np.linspace(0.01, 0.49, 100)
-    axs[2].plot(xx, np.sqrt(1 - 2 * xx) * np.exp(xx + xx ** 2), color="#f47230", lw=1, ls=":",
-                label="limit sqrt(1-2a)exp(a+a^2)")
+    axs[2].plot(xx, np.sqrt(1 - 2 * xx) * np.exp(xx), color="#f47230", lw=1, ls=":",
+                label="limit sqrt(1-2a)exp(a) (multigraph)")
     axs[2].set_title("d=2 control: P(acyclic)")
     axs[2].set_xlabel("load alpha = n/m")
     axs[2].legend(frameon=False, fontsize=7)

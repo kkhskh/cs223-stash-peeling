@@ -1,0 +1,867 @@
+% =====================================================================
+%  CS223 final report -- FIRST DRAFT, WRITTEN BY AN AI ASSISTANT.
+%  Every sentence below must be checked and rewritten in the author's
+%  own words before submission (see AI_USE_LOG.md, entry 7).
+%  Set \draftnotesfalse to hide the coloured [VERIFY]/[STUDENT] notes.
+% =====================================================================
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/figures/}{../results/ext/figures/}}
+
+\newif\ifdraftnotes
+\draftnotestrue
+\newcommand{\note}[1]{\ifdraftnotes{\color{red!70!black}\small[#1]}\fi}
+\newcommand{\verify}[1]{\note{VERIFY: #1}}
+\newcommand{\student}[1]{\note{STUDENT: #1}}
+
+\newtheorem{fact}{Fact}
+\newtheorem{lemma}{Lemma}
+\DeclareMathOperator{\core}{core}
+\DeclareMathOperator{\opt}{opt}
+\newcommand{\E}{\mathbb{E}}
+
+\title{When Does Stash Selection Matter?\\
+Peeling Random 3-Uniform Hypergraphs Near the Threshold}
+\author{Shokhruz Kakharov\\CS223: Randomized Algorithms}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\ifdraftnotes
+\begin{center}
+\fbox{\parbox{0.92\textwidth}{\small\color{red!70!black}
+\textbf{AI-generated first draft.} This text was drafted by an AI assistant from
+\texttt{PAPER\_OUTLINE.md} and \texttt{ANALYSIS.md}. The CS223 guide warns that reports
+``largely taken directly from prompt outputs'' may be graded much lower. Rewrite each
+section in your own words, check every number against \texttt{results/*.csv}, and resolve
+every red note before submitting.}}
+\end{center}
+\fi
+
+\begin{abstract}
+Peeling assigns keys to buckets in linear time, but for $d$-choice hashing with $d\ge 3$
+it fails abruptly once the load passes a threshold, leaving a 2-core that must be handled
+some other way. Stashing a few keys removes the core; choosing a minimum stash is
+NP-hard, and Mitzenmacher and Nathan conjecture that simple heuristics work well in
+practice. A sceptic replies that in practice the stash is either a handful of keys or
+linear in the table size, so minimising it hardly matters. We test both views on random
+3-uniform hypergraphs with $10^3$ to $6.4\cdot10^4$ buckets, comparing a random rule, a
+degree-2 rule and a cascade-search rule on identical graphs and against exact optima where
+these can be computed. Near the threshold the rules differ by up to a factor of about 4 in
+stash size, and the probability of succeeding with at most four stashed keys differs by up
+to $0.36$. Outside the critical window, every rule gives the same budget outcome. The
+window has width proportional to $m^{-1/2}$ (fitted exponent $-0.48$), so the loads where
+the choice matters shrink as tables grow. We trace the effect to all-or-nothing cascades:
+near-critical cores are often destroyed by a single well-chosen edge. The sceptical view
+is largely right, with a narrow, quantified exception.
+\end{abstract}
+
+% ---------------------------------------------------------------------
+\section{Introduction}
+
+In $d$-choice hashing each key may be stored in one of $d$ buckets chosen by hash
+functions. Viewing buckets as vertices and keys as hyperedges, a set of $n$ keys in $m$
+buckets is a random $d$-uniform hypergraph, and a valid placement with bucket capacity one
+is an orientation of every edge to a distinct vertex. Cuckoo hashing~\cite{PR04} finds such
+placements by moving keys around. \emph{Peeling} is a simpler, linear-time alternative:
+repeatedly find a bucket that only one remaining key can use, place that key there, and
+delete it. Peeling underlies invertible Bloom lookup tables, retrieval structures and
+erasure codes, which is why its failure mode is worth understanding.
+
+Peeling succeeds exactly when the hypergraph's 2-core is empty. For random 3-uniform
+hypergraphs this holds with high probability when the load $\alpha=n/m$ is below
+$\alpha_c\approx 0.8185$ and fails with high probability above it~\cite{Mol05}. A standard
+remedy for rare failures is a \emph{stash}: a small side area holding keys that could not
+be placed~\cite{KMW09}. If stashed keys are removed, peeling may resume and finish. This
+raises an optimisation question: what is the smallest set of keys whose removal makes the
+rest peelable? Mitzenmacher and Nathan~\cite{MN16} show the question is NP-complete for
+$k=2$ and $d\ge3$, and close by suggesting that ``non-optimal stashes based on reasonable
+heuristics would still prove effective in practice''.
+
+The project proposal set out to test that sentence. The feedback on the proposal raised an
+objection that this report adopts as its research question: in practice a stash of one to
+four keys is enough, or else the table is overloaded and the stash is linear, so why would
+minimising the stash ever matter? We take the objection seriously and ask where, if
+anywhere, between those two regimes the choice of stash makes a measurable difference.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A tested implementation of three stash-selection rules (random, degree-2, and
+  cascade search with full and sampled candidate sets), together with exact tools: the
+  closed form for $d=2$, a counting lower bound, bounded enumeration, and an exact test for
+  whether the optimum is at most two (Section~\ref{sec:alg}).
+\item A paired experimental comparison for $m$ from $10^3$ to $1.6\cdot10^4$ (and $6.4\cdot
+  10^4$ for the transition), with comparisons against exact optima wherever these can be
+  certified (Section~\ref{sec:results}).
+\item An answer to the objection: the stash rule changes practical outcomes only inside the
+  critical window, whose width scales as $m^{-1/2}$ in our data. Outside it every rule
+  gives the same result under any fixed budget $s\le4$.
+\item A mechanism: near-critical cores are giant but fragile. Most edges trigger tiny
+  cascades, a minority destroy the whole core, and nothing lies in between. Cascade search
+  finds these ``killer'' edges; the degree-2 rule only enriches for them.
+\end{enumerate}
+
+% ---------------------------------------------------------------------
+\section{Background}
+\label{sec:background}
+
+\paragraph{Model.} There are $m$ vertices (buckets) and $n=\lfloor\alpha m\rceil$
+hyperedges (keys). Each edge is a uniformly random set of $d$ \emph{distinct} vertices, and
+edges are independent, so two edges may share a vertex set (multi-edges are kept as
+separate keys). The proposal let each key choose $d$ buckets independently, allowing
+repeats inside one edge; the two models differ in $O(n/m)$ edges and we use the
+distinct-vertex version throughout.
+
+\paragraph{Cores and peeling.} The \emph{2-core} $\core(G)$ is the largest subhypergraph in
+which every vertex has degree at least two. It is unique, because the union of two
+subhypergraphs with minimum degree $\ge2$ also has minimum degree $\ge2$. Peeling
+repeatedly deletes a vertex of degree at most one together with its incident edge; it never
+deletes a vertex of the core (by induction, core vertices always keep degree $\ge2$), and
+it stops only when every remaining vertex has degree $\ge2$. So peeling ends at exactly
+$\core(G)$, whatever order it uses. When a degree-one vertex $v$ is deleted with its edge
+$e$, assigning key $e$ to bucket $v$ gives a valid placement, so an empty core yields a
+complete assignment.
+
+\paragraph{Stashes.} An \emph{edge stash} for $G$ is a set $S$ of edges such that $G-S$ has
+an empty 2-core. We write $\opt(G)$ for the minimum size of a stash. For $d=2$ the graph
+$G-S$ has an empty 2-core iff it is a forest, so
+\[
+  \opt(G) = h(G) = |E|-|V|+c,
+\]
+the cyclomatic number, where $c$ counts connected components including isolated
+vertices~\cite[\S3]{MN16}. It is computable with union--find.
+
+\paragraph{Hardness for $d\ge3$.} Mitzenmacher and Nathan reduce Vertex Cover to a vertex
+version of stashing and then to edge stashing~\cite{MN16}. The edge reduction uses a
+``stable block'': a $(d-1)$-ary tree of edges that is part of the core but peels away
+completely once a single root edge is stashed. One stashed edge thus releases a large
+structure. We will see the same behaviour arise naturally in random cores
+(Section~\ref{sec:fragile}).
+
+\paragraph{Thresholds.} For random 3-uniform hypergraphs the 2-core is empty with high
+probability iff $\alpha<\alpha_c\approx0.818469$~\cite{Mol05}. By contrast, a valid
+placement (an orientation) exists with high probability up to $\alpha\approx0.918$ for
+$d=3$~\cite{DGMMPR10,FP10,FM12}. \verify{check these three citations give 0.9179 for $d=3$}
+Peeling is therefore strictly weaker than cuckoo insertion: between $0.818$ and $0.918$
+every key can be placed, but not by peeling alone. A ``minimum stash for peeling'' in that
+range measures peeling's weakness, not how many keys genuinely do not fit. We return to
+this point in Section~\ref{sec:discussion}.
+
+% ---------------------------------------------------------------------
+\section{Algorithms and exact tools}
+\label{sec:alg}
+
+\subsection{Peeling}
+
+Algorithm~\ref{alg:peel} is the standard queue-based peeler. It keeps the current degree
+of every vertex and a flag for every edge. A vertex enters the queue when its degree drops
+to one; when it is popped it may already have lost its last edge (degree zero) or have been
+handled, so the algorithm re-checks its degree before acting. Each edge is removed at most
+once and each removal costs $O(d)$ degree updates, so peeling runs in $O(nd)$ time.
+
+\begin{algorithm}[t]
+\caption{Peel$(G, Q)$: remove edges until the 2-core remains}
+\label{alg:peel}
+\begin{algorithmic}[1]
+\Require degrees $\deg(v)$, alive flags on edges, queue $Q$ of candidate vertices
+\While{$Q$ not empty}
+  \State $v \gets Q.\mathrm{pop}()$
+  \If{$\deg(v)\neq 1$} \textbf{continue} \Comment{stale entry}
+  \EndIf
+  \State $e \gets$ the unique alive edge containing $v$
+  \State mark $e$ dead; record ``key $e$ $\to$ bucket $v$''
+  \For{$u \in e$}
+    \State $\deg(u)\gets\deg(u)-1$
+    \If{$\deg(u)=1$} $Q.\mathrm{push}(u)$ \EndIf
+  \EndFor
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The stash loop}
+
+All rules share one loop (Algorithm~\ref{alg:stash}): peel; while the core is non-empty,
+choose a core edge, stash it, and resume peeling from its endpoints. Only the choice in
+line~3 differs between rules. The loop only ever needs to look at core edges, because of
+the following fact.
+
+\begin{fact}[core reduction]\label{fact:core}
+For every edge set $S$, $\core(G-S)=\core(\core(G)-S)$. Hence $\opt(G)=\opt(\core(G))$ and
+some optimal stash consists of core edges only.
+\end{fact}
+\begin{proof}
+Cores are monotone: if $H\subseteq G$ then $\core(H)\subseteq\core(G)$. So $\core(G-S)
+\subseteq\core(G)$, and it contains no edge of $S$; thus it is a subhypergraph of
+$\core(G)-S$ with minimum degree $\ge2$ and lies inside $\core(\core(G)-S)$. Conversely
+$\core(\core(G)-S)$ is a subhypergraph of $G-S$ with minimum degree $\ge2$, so it lies
+inside $\core(G-S)$.
+\end{proof}
+
+\begin{algorithm}[t]
+\caption{StashLoop$(G,\textsc{Choose})$}
+\label{alg:stash}
+\begin{algorithmic}[1]
+\State $S\gets\emptyset$; Peel$(G$, all vertices of degree $\le1)$
+\While{some edge is alive}
+  \State $e\gets\textsc{Choose}(\text{current core})$
+  \State mark $e$ dead; $S\gets S\cup\{e\}$; decrement degrees of $u\in e$
+  \State Peel$(G$, $\{u\in e:\deg(u)=1\})$
+\EndWhile
+\State \Return $S$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Three selection rules}
+
+\paragraph{A: random.} Choose a uniformly random alive edge. Alive edges are kept in an
+indexed set (an array plus a position map, with swap-with-last deletion), so each choice
+and each deletion takes $O(1)$ time.
+
+\paragraph{B: degree-2.} For a core edge $e$ let $S(e)$ be the number of its endpoints that
+have degree exactly two. Choose an edge maximising $S(e)$, breaking ties at random. The
+intuition: removing $e$ drops each such endpoint to degree one, which starts peeling.
+Recomputing every score after each step would cost $\Theta(|\text{core}|)$ per step. Our
+implementation instead keeps edges in buckets by score and, after each stash and peel,
+re-scores only the edges that touch a vertex whose degree changed. A vertex's degree only
+affects the scores of edges containing it, so no other score can change; a test compares
+the incremental scores with a full recomputation at every step.
+
+\paragraph{C: cascade.} Let $C(e)$ be the number of further edges that peeling removes if
+$e$ is stashed now. Choose an edge maximising $C(e)$. Evaluating $C(e)$ by copying the
+state would cost $\Theta(n)$ per candidate. Instead we simulate the cascade in an
+\emph{overlay}: a small dictionary of changed degrees and a set of tentatively dead edges,
+consulted before the real arrays. The real state is never written, so the work for one
+candidate is proportional to the size of its cascade. We test that $C(e)$ equals the result
+of actually re-peeling a copy, and that the shared state is unchanged afterwards.
+\emph{Full} cascade evaluates every core edge; \emph{cascade-$B$} evaluates $B$ uniformly
+sampled core edges, for $B\in\{4,16,64\}$.
+
+The two informed rules are closely related:
+
+\begin{lemma}\label{lem:prune}
+In a 2-core, $C(e)>0$ if and only if $S(e)>0$.
+\end{lemma}
+\begin{proof}
+If some $v\in e$ has degree two, removing $e$ leaves $v$ with degree one, so peeling then
+removes $v$'s other edge and $C(e)\ge1$. If every $v\in e$ has degree at least three, every
+vertex still has degree at least two after removing $e$, and nothing peels.
+\end{proof}
+
+Three consequences follow. The degree-2 rule is ``choose an edge with a non-empty cascade,
+preferring more degree-2 endpoints'', a first-order proxy for $C(e)$. Full cascade search
+may skip edges with $S(e)=0$ without changing the value it picks (we call this variant
+\emph{pruned}). And in a core where every vertex has degree $\ge3$, all three rules choose
+uniformly at random. We expected pruning to save work; it did not
+(Section~\ref{sec:quality}).
+
+\subsection{Exact tools}
+
+To compare heuristics with the optimum we need $\opt$ exactly on as many instances as
+possible.
+
+\begin{fact}[additivity]
+Removing an edge only changes degrees inside its own connected component of the core, so
+$\opt(\core(G))=\sum_C\opt(C)$ over the connected components $C$ of the core.
+\end{fact}
+
+\begin{fact}[counting lower bound]\label{fact:lb}
+For a connected 2-core $C$ with $E_C$ edges and $V_C$ vertices,
+$\opt(C)\ge\max(1,\;E_C-V_C+d-1)$. For $d=2$ the bound is attained.
+\end{fact}
+\begin{proof}
+Let $H$ be a hypergraph with an empty 2-core, and peel it completely. Each edge is removed
+together with a distinct vertex (the degree-one vertex that was deleted), so edges inject
+into vertices. Consider a connected component of $H$ that contains an edge, and the last
+edge $f$ removed from it. When $f$ is removed, its other $d-1$ vertices are still present
+(otherwise $f$ would have been removed earlier), and afterwards the component has no edges
+left, so those $d-1$ vertices are never charged. Hence $|E(H)|\le|V(H)|-(d-1)\cdot
+\#\{\text{components with an edge}\}$. Apply this to $H=C-S$ on vertex set $V_C$ with
+$S\neq E(C)$: there is at least one component with an edge, so $E_C-|S|\le V_C-(d-1)$. If
+$S=E(C)$ the bound holds because $V_C\ge d-1$. Finally $|S|\ge1$ since $C$ is a non-empty
+core. For $d=2$ and connected $C$ the bound equals the cyclomatic number $E_C-V_C+1=h(C)$,
+which is the optimum.
+\end{proof}
+
+\paragraph{Bounded enumeration.} As specified in the proposal, for each core component
+with at most 30 edges we try candidate stashes in increasing size, starting from the
+lower bound of Fact~\ref{fact:lb}, up to size 4 and at most $3\cdot10^5$ peeling checks. If
+the limits are exceeded the instance is labelled \textsc{unknown}; no ratio is computed for
+it.
+
+\paragraph{An exact test for $\opt\le2$.} Near the threshold, cores are single components
+with hundreds or thousands of edges, and bounded enumeration resolved the optimum for only
+\emph{one} of 900 near-threshold graphs. We therefore added a test that decides exactly
+whether $\opt(C)\in\{1,2\}$ or $\opt(C)\ge3$ for large components:
+
+\begin{fact}\label{fact:branch}
+$\opt(C)\le1$ iff some edge $e$ has $C(e)=E_C-1$. If no single edge works, then
+$\opt(C)=2$ iff there are edges $e<f$ with $f\in\core(C-e)$ such that $\core(C-e-f)=
+\emptyset$.
+\end{fact}
+\begin{proof}
+The first claim is the definition of $C(e)$. For pairs, if $f\notin\core(C-e)$ then by
+Fact~\ref{fact:core}, $\core(C-e-f)=\core(\core(C-e)-f)=\core(C-e)$, which is non-empty
+because $e$ alone fails. So any working pair $\{e,f\}$ has $f\in\core(C-e)$, and by
+symmetry also $e\in\core(C-f)$; listing the pair with its smaller edge first loses nothing.
+\end{proof}
+
+The test costs $O(E_C^2)$ cascade simulations in the worst case. We cap it at 6000 edges
+for the single-edge stage and 800 edges for the pair stage; above the caps the instance
+keeps its proven lower bound and is \textsc{unknown}.
+
+% ---------------------------------------------------------------------
+\section{Experimental setup and validation}
+\label{sec:setup}
+
+\paragraph{Experiments.} Table~\ref{tab:params} lists the parameters. E1 measures the
+peeling transition. E2 runs every rule on the same graphs near the threshold and at higher
+loads, and E3 compares rules with exact optima. E4 (fixed budgets) and E5 (runtime) are
+analyses of the E2 runs. E6 and E7 were added after the first results: E6 places loads on
+a grid scaled with $\sqrt m$ around $\alpha_c$ to measure the critical window, and E7
+computes $C(e)$ for every edge of near-critical cores.
+
+\begin{table}[t]
+\centering\small
+\caption{Experimental parameters. All experiments use $k=2$; $d=3$ unless stated.}
+\label{tab:params}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Exp. & $m$ & loads & graphs per cell & rules (repetitions)\\
+\midrule
+E1 & $10^3, 4\!\cdot\!10^3, 1.6\!\cdot\!10^4, 6.4\!\cdot\!10^4$ & 28 in $[0.70,1.00]$ & 400/200/100/50 & peeling only\\
+   & ($d=2$ control) & & & \\
+E2 & $10^3, 4\!\cdot\!10^3, 1.6\!\cdot\!10^4$ & 12 in $[0.78,1.00]$ & 100/50/25 & random (5), degree-2 (3),\\
+   & & & & casc-4, -16 (3), casc-64 (2),\\
+   & & & & full (1; $m\le4000$)\\
+E3 & $d{=}3$: 30, 60, 120 & 0.8, 0.9, 1.0 & 100 & random (5), degree-2 (3),\\
+   & $d{=}3$: $10^3, 4\!\cdot\!10^3$ & 0.78, 0.80, 0.81 & 150 & casc-4, -16 (3), full (1);\\
+   & $d{=}2$: 50, 500 & 0.30, 0.45, 0.60 & 100 & exact optimum on every graph\\
+E6 & $10^3,\dots,6.4\!\cdot\!10^4$ & $\alpha_c+x/\sqrt m$, 13 values of $x\in[-3,3]$ & 200 & peeling only\\
+   & same & 7 values of $x$ & 120/60/30/12 & random (3), degree-2 (2),\\
+   & & & & casc-16 (2), casc-64 (1), exact\\
+E7 & $10^3, 4\!\cdot\!10^3, 1.6\!\cdot\!10^4$ & 7 near-critical cells & 40 non-empty cores & $C(e)$ for every edge\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Design and seeds.} Every graph's random seed is derived deterministically from
+(experiment, $m$, load, graph index) using NumPy's \texttt{SeedSequence}, with a fixed
+master seed. Every rule runs on the same graphs, so all comparisons are paired. No trial was
+discarded: graphs with an empty core are included in every unconditional number, and
+conditional numbers say ``given a non-empty core''.
+
+\paragraph{Statistics.} For randomised rules we first average the repetitions on each
+graph, then compute bootstrap confidence intervals over graphs (graphs are the independent
+units). Proportions with one observation per graph use Wilson intervals. Paired differences
+between rules are tested with the Wilcoxon signed-rank test. In E6 we fit a probit curve
+$P(\text{peelable})=\Phi((\alpha_0-\alpha)/\sigma)$ by maximum likelihood for each $m$, with
+200 parametric-bootstrap refits for confidence intervals.
+
+\paragraph{Validation.} The test suite has 525 cases. The main checks are:
+three independent peelers (queue-based, a naive fixpoint that recomputes all degrees each
+pass, and a vectorised round-based peeler) agree on 80 random graphs and on hand-built
+cases (trees, cycles, a duplicated triple, the Fano plane, a ``wheel'' whose core collapses
+after one stash); the exact solver agrees with naive brute force on the whole graph for 60
+small $d=3$ instances and equals $h(G)$ for $d=2$; the $\opt\le2$ test agrees with
+enumeration on 80 random graphs; every heuristic's stash is at least the exact optimum on
+40 tiny instances; and Lemma~\ref{lem:prune} holds on every core edge visited. In every
+experiment, every final stash was re-verified by peeling $G-S$ from scratch with a separate
+code path. Across E2 there were 0 verification failures, 0 timeouts and 0 incomplete runs.
+
+\paragraph{Timing.} Times are single-threaded CPython wall-clock times on a cloud
+container and include the simulation of every rejected candidate. Because interpreter
+overheads distort constant factors, we also record machine-independent operation counts
+(edge removals and adjacency scans).
+
+% ---------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{The transition and its window}
+\label{sec:window}
+
+Figure~\ref{fig:transition} shows the probability that a random 3-uniform hypergraph is
+peelable. The load at which this probability is one half moves from $0.810$ at $m=1000$ to
+$0.815$, $0.817$ and $0.818$ at $m=4000$, $16000$ and $64000$, approaching $\alpha_c$ from
+below. For $d=2$ the picture is different: the probability of having no cycle falls
+continuously from one to zero as $\alpha$ goes from $0$ to $1/2$, so for ordinary cuckoo
+hashing a small stash is needed with constant probability at every load. Because our model
+keeps multi-edges, a double edge counts as a cycle, and the expected number of cycles of
+length $k\ge2$ tends to $(2\alpha)^k/2k$. The Poisson limit is therefore
+$\exp(-\sum_{k\ge2}(2\alpha)^k/2k)=\sqrt{1-2\alpha}\,e^{\alpha}$, not the simple-graph
+value $\sqrt{1-2\alpha}\,e^{\alpha+\alpha^2}$. The data match it closely (at $m=16000$:
+$0.855$, $0.65$, $0.495$ measured against $0.854$, $0.667$, $0.496$ predicted at
+$\alpha=0.3,0.4,0.45$). \student{re-derive this limit yourself; it is a nice short
+calculation to include}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{peeling_transition.png}
+\caption{E1. Left: probability that a random 3-uniform hypergraph is peelable, with Wilson
+95\% bands; the dashed line is $\alpha_c=0.8185$. Middle: mean 2-core size as a fraction of
+all edges. Right: $d=2$ control, probability that the graph is acyclic, with the multigraph
+limit $\sqrt{1-2\alpha}\,e^{\alpha}$ (dotted).}
+\label{fig:transition}
+\end{figure}
+
+\paragraph{Window width.} The E1 load grid has spacing $0.005$, too coarse for the window at
+large $m$. E6 therefore placed loads at $\alpha=\alpha_c+x/\sqrt m$.
+Table~\ref{tab:probit} gives the probit fits. The width $\sigma$ halves with every
+quadrupling of $m$: a least-squares fit of $\log\sigma$ against $\log m$ has slope
+$-0.48$, and $\sigma\sqrt m$ stays between $0.46$ and $0.49$ over a 64-fold range of $m$.
+The centre approaches $\alpha_c$ faster than the width shrinks (log--log slope about
+$-0.73$), so the curves in the $x$ coordinate drift slightly right with $m$ and do not
+collapse exactly (Figure~\ref{fig:window}, top row). A finite-size-scaling law of this form,
+with an $m^{-1/2}$ width and a smaller shift, has been proved for cores of random
+hypergraphs by Dembo and Montanari~\cite{DM08}.
+\verify{read \cite{DM08}: check that it covers 2-cores of 3-uniform hypergraphs and what
+shift exponent it gives; we measured $\approx-0.73$}
+
+\begin{table}[t]
+\centering\small
+\caption{E6: probit fits $P(\text{peelable})=\Phi((\alpha_0-\alpha)/\sigma)$, 200 graphs
+at each of 13 loads per $m$, with 95\% parametric-bootstrap intervals.}
+\label{tab:probit}
+\begin{tabular}{@{}rcrcc@{}}
+\toprule
+$m$ & centre $\alpha_0$ & $\alpha_0-\alpha_c$ & width $\sigma$ & $\sigma\sqrt m$\\
+\midrule
+1000  & 0.8081 [0.8064, 0.8096] & $-0.0104$ & 0.0145 [0.0132, 0.0159] & 0.46\\
+4000  & 0.8147 [0.8139, 0.8154] & $-0.0038$ & 0.0074 [0.0067, 0.0080] & 0.47\\
+16000 & 0.8168 [0.8164, 0.8172] & $-0.0017$ & 0.0039 [0.0035, 0.0043] & 0.49\\
+64000 & 0.8180 [0.8178, 0.8182] & $-0.0005$ & 0.0019 [0.0018, 0.0021] & 0.49\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Cores are empty or giant.} Of the 12{,}743 non-empty 3-uniform cores in E1, only
+9 had at most 50 edges: eight were the two-edge core formed by a duplicated triple and one
+had four edges. All others had roughly 170 edges or more, and at $\alpha\ge0.825$ the
+median non-empty core already holds about 40\% of all edges. There is no regime of
+moderately sized cores. This bimodality shapes everything that follows: whenever a stash is
+needed at all, it must dismantle a giant structure.
+
+\subsection{Heuristic quality on identical graphs}
+\label{sec:quality}
+
+Table~\ref{tab:e2} and Figure~\ref{fig:stash} give the mean stash size given a non-empty
+core. The ranking is the same in every cell:
+\[
+\text{random} > \text{degree-2}\approx\text{cascade-4} > \text{cascade-16} >
+\text{cascade-64}\approx\text{full cascade}.
+\]
+In every cell with at least 16 non-empty cores, each rule beats random on at least 86\% of
+graphs (usually 95--100\%), with Wilcoxon $p<10^{-3}$.
+
+\begin{table}[t]
+\centering\small
+\caption{E2: mean stash size given a non-empty core. ``Core'' is the mean initial core size
+in edges. Full cascade was not run at $m=16000$. Bootstrap intervals are in
+\texttt{summary\_results.csv}.}
+\label{tab:e2}
+\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+$m$ & $\alpha$ & non-empty & core & random & deg-2 & casc-4 & casc-16 & casc-64 & full\\
+\midrule
+1000 & 0.81 & 60/100 & 359 & 5.92 & 3.68 & 3.14 & 2.54 & 2.41 & 2.40\\
+1000 & 0.82 & 72/100 & 371 & 7.34 & 4.89 & 4.30 & 3.42 & 3.27 & 3.24\\
+1000 & 0.86 & 100/100 & 495 & 24.6 & 16.9 & 16.6 & 14.1 & 13.5 & 13.5\\
+1000 & 1.00 & 100/100 & 785 & 122.8 & 101.0 & 103.6 & 98.2 & 97.3 & 97.1\\
+\midrule
+4000 & 0.81 & 16/50 & 1299 & 7.41 & 3.83 & 2.71 & 1.94 & 1.75 & 1.75\\
+4000 & 0.82 & 34/50 & 1465 & 15.6 & 9.42 & 7.91 & 5.66 & 5.07 & 4.94\\
+4000 & 0.86 & 50/50 & 1977 & 90.8 & 61.2 & 60.9 & 52.0 & 50.2 & 49.7\\
+4000 & 1.00 & 50/50 & 3138 & 481 & 397 & 408 & 389 & 385 & 384\\
+\midrule
+16000 & 0.815 & 6/25 & 5058 & 8.70 & 5.61 & 3.67 & 2.22 & 1.75 & --\\
+16000 & 0.82 & 22/25 & 5469 & 24.6 & 13.6 & 11.0 & 7.03 & 6.05 & --\\
+16000 & 0.86 & 25/25 & 7968 & 350 & 238 & 237 & 205 & 198 & --\\
+16000 & 1.00 & 25/25 & 12553 & 1913 & 1590 & 1637 & 1563 & 1545 & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{stash_comparison.png}
+\caption{E2: mean stash size given a non-empty core, by rule, with bootstrap 95\%
+intervals.}
+\label{fig:stash}
+\end{figure}
+
+The size of the advantage depends strongly on the load. In paired comparisons, full cascade
+uses 59\% fewer stashed edges than random at $m=1000,\alpha=0.81$, and 68\% fewer at
+$m=4000,\alpha=0.82$; cascade-64 uses 75\% fewer at $m=16000,\alpha=0.82$. At $\alpha=1$
+the savings fall to 21\%, 20\% and 19\%. Against degree-2, full cascade saves 34--55\%
+near the threshold but only 3--4\% at $\alpha=1$.
+
+Sampling captures almost all of the benefit: cascade-64 is within 1--3\% of full cascade
+everywhere, and cascade-16 within about 15\% near the threshold and 1--5\% for
+$\alpha\ge0.86$. One exception is instructive. For $\alpha\ge0.9$, cascade-4 is
+significantly \emph{worse} than degree-2 (by 2--3\%). With only four random candidates it
+often samples no edge with a degree-two endpoint, so by Lemma~\ref{lem:prune} every
+candidate has $C(e)=0$ and the choice is effectively random; degree-2 always finds such an
+edge when one exists.
+
+The pruned variant of full cascade returned the same stash distribution, as
+Lemma~\ref{lem:prune} predicts, but saved no work: candidates with $S(e)=0$ cost only $O(d)$
+to simulate, and checking $S(e)$ costs about the same (270k versus 301k operations at
+$m=1000,\alpha=1$). This is a proposed implementation improvement that did not pay off.
+
+\subsection{Comparison with the exact optimum}
+
+Table~\ref{tab:exact} reports approximation ratios (heuristic stash divided by optimum)
+over runs whose optimum is known and positive. On every graph with $\opt=0$ every rule
+stashed nothing.
+
+\begin{table}[t]
+\centering\small
+\caption{E3: mean ratio / worst ratio / percentage of runs that hit the optimum, computed
+only on graphs with known positive optimum.}
+\label{tab:exact}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrlll@{}}
+\toprule
+Family & graphs & known & \textsc{unk} & random & degree-2 & full cascade\\
+\midrule
+$d=3$ small, enumeration & 900 & 308 & 498 & 1.35 / 5.0 / 48\% & 1.15 / 3.0 / 72\% & 1.023 / 1.5 / 92.5\%\\
+$d=3$ near threshold, enumeration & 900 & 1 & 169 & -- & -- & --\\
+\quad + exact $\opt\le2$ test & 900 & 113 & 57 & 2.86 / 11 / 25\% & 1.76 / 7 / 43\% & 1.00 / 1.0 / 100\%\\
+$d=2$, $\opt=h(G)$ & 600 & 269 & 0 & 1.027 / 1.67 / 91\% & 1.024 / 1.5 / 92\% & 1.000 / 1.0 / 100\%\\
+\bottomrule
+\end{tabular}}
+\end{table}
+\note{``known'' counts graphs with known positive optimum; graphs with $\opt=0$ (94, 730, 730, 331) are omitted. Add the cascade-4/16 columns from \texttt{exp3\_exact\_summary.csv} if space allows.}
+
+On small $d=3$ graphs, full cascade averages $1.023$ times the optimum and random $1.35$.
+Near the threshold, once the $\opt\le2$ test is used, 113 graphs have a known optimum (76
+with $\opt=1$ and 37 with $\opt=2$); there full cascade is optimal in every run, while
+random averages $2.86$ times the optimum with a worst case of $11$. Full cascade is optimal
+by construction whenever $\opt=1$, since it tests every edge, so its perfect record is
+mostly that fact plus 37 of 37 graphs with $\opt=2$. Even for $d=2$, local rules are not
+always optimal: random and degree-2 miss $h(G)$ in 8--9\% of runs. A dumbbell (two cycles
+joined by a path) shows why: stashing an edge of the connecting path removes no cycle.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{approximation_ratios.png}
+\caption{E3: approximation ratios on instances with known optimum.}
+\label{fig:ratios}
+\end{figure}
+
+These ratios carry a selection bias that must be stated plainly. An optimum is known only
+when it is small (at most 4 per small component, at most 2 for a large one), so the ratios
+describe the easy instances. 55\% of the small $d=3$ graphs, and 83\% of all non-empty E2
+cores, have an \textsc{unknown} optimum, and for those we claim nothing beyond the lower
+bound.
+
+\subsection{Fixed stash budgets}
+
+Practical designs fix a budget $s$ and care about the failure probability. Table~\ref{tab:budget}
+shows the unconditional probability that a graph becomes peelable with at most four stashed
+edges (graphs with an empty core count as successes). The rule raises this probability by
+up to $0.30$--$0.36$, but only in a narrow band of loads: $0.80$--$0.84$ at $m=1000$,
+$0.81$--$0.83$ at $m=4000$, and $0.815$--$0.825$ at $m=16000$. Below the band every rule
+succeeds; above it every rule fails. With $s=1$ the picture is the same with smaller gains
+(at most $0.20$).
+
+\begin{table}[t]
+\centering\small
+\caption{E4: unconditional $P(\text{stash}\le4)$. ``Best'' is full cascade for
+$m\le4000$ and cascade-64 for $m=16000$.}
+\label{tab:budget}
+\begin{tabular}{@{}rlrrrrr@{}}
+\toprule
+$m$ & $\alpha$ & random & degree-2 & casc-16 & best & gain\\
+\midrule
+1000 & 0.80 & 0.91 & 0.95 & 0.98 & 0.98 & +0.07\\
+1000 & 0.82 & 0.55 & 0.69 & 0.83 & 0.85 & +0.30\\
+1000 & 0.825 & 0.34 & 0.49 & 0.65 & 0.66 & +0.32\\
+1000 & 0.84 & 0.07 & 0.14 & 0.26 & 0.28 & +0.21\\
+1000 & $\ge0.86$ & 0.00 & 0.00 & 0.00 & $\le0.01$ & $\le0.01$\\
+\midrule
+4000 & 0.80 & 0.99 & 1.00 & 1.00 & 1.00 & +0.01\\
+4000 & 0.815 & 0.65 & 0.73 & 0.88 & 0.90 & +0.25\\
+4000 & 0.82 & 0.40 & 0.49 & 0.67 & 0.70 & +0.30\\
+4000 & 0.83 & 0.00 & 0.03 & 0.17 & 0.22 & +0.22\\
+4000 & $\ge0.84$ & 0.00 & 0.00 & 0.00 & $\le0.02$ & $\le0.02$\\
+\midrule
+16000 & $\le0.81$ & $\ge0.98$ & 1.00 & 1.00 & 1.00 & $\le$+0.02\\
+16000 & 0.815 & 0.83 & 0.89 & 1.00 & 1.00 & +0.17\\
+16000 & 0.82 & 0.20 & 0.20 & 0.40 & 0.56 & +0.36\\
+16000 & 0.825 & 0.07 & 0.09 & 0.16 & 0.16 & +0.09\\
+16000 & $\ge0.83$ & 0.00 & 0.00 & $\le0.03$ & $\le0.04$ & $\le$+0.04\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{window_scaling.png}
+\caption{E6, against the scaled load $x=(\alpha-\alpha_c)\sqrt m$. Top: peelability;
+probit width $\sigma$ against $m$ with the fitted slope $-0.48$ and reference slope
+$-1/2$; probit centre against $m$. Bottom: $P(\opt=1\mid\text{non-empty core})$ with Wilson
+bands; $P(\text{stash}\le4)$ for cascade-64 (solid) and random (dashed); and the gain of
+cascade-64 over random.}
+\label{fig:window}
+\end{figure}
+
+E6 lets us restate this in the scaled coordinate $x=(\alpha-\alpha_c)\sqrt m$
+(Figure~\ref{fig:window}, bottom right). The gain of cascade-64 over random peaks at $x=0$ for
+every $m$: $0.29$, $0.35$, $0.21$ and $0.14$ for $m=1000$, $4000$, $16000$ and $64000$. It is
+at most $0.04$ for $|x|\ge1$ when $m\le4000$, and never above $0.11$ for $|x|\ge1$ at any
+$m$. Since the window has fixed width in $x$, its width in $\alpha$ shrinks like
+$m^{-1/2}$. Whether the peak gain itself shrinks with $m$ is not established: the points at
+$m=16000$ and $64000$ rest on only 30 and 12 graphs per load.
+
+How close are the heuristics to what an optimal stash could achieve? For non-empty cores we
+can bracket $P(\opt\le s)$ between the best stash any run found and the proven lower bound.
+At $s\le2$ the bracket is often tight because the exact test decides it; for example, at
+$m=1000,\alpha=0.82$, $P(\opt\le2\mid\text{non-empty})\in[0.51,0.53]$, and at
+$m=4000,\alpha=0.82$, $P(\opt\le1\mid\text{non-empty})=0.18$ exactly. Wherever the optimum
+was decided, the best heuristic matched it on at least 94\% of graphs.
+
+\subsection{Cost versus quality}
+
+Full cascade evaluates every core edge at every step, which is expensive: its stash phase
+takes 20--70 times as long as degree-2 (e.g.\ 297\,ms versus 4.5\,ms per graph at
+$m=4000,\alpha=0.82$) while finding stashes only 1--3\% smaller than cascade-64. Measured as
+extra time per stashed edge saved relative to degree-2, at $m=4000,\alpha=0.82$ cascade-16
+costs $0.43$\,ms per edge, cascade-64 $3.0$\,ms and full cascade $65$\,ms. Cascade-16 is
+the practical choice: about as fast as degree-2, and capturing most of the remaining gain.
+(The incremental degree-2 rule is sometimes slower in wall-clock time than cascade-4 or
+cascade-16; this is Python bookkeeping in the bucket structure, not an asymptotic effect,
+and does not appear in the operation counts.) Figure~\ref{fig:runtime} in the appendix plots
+time against quality.
+
+\subsection{Why one edge can dissolve a giant core}
+\label{sec:fragile}
+
+The exact test revealed something unexpected. Of the 176 non-empty E2 cores with $\opt=1$,
+175 are giant (median 341 edges, up to 5322), yet a single well-chosen edge removes all of
+them. E6 shows this is not a small-$m$ artefact: at $x=0$,
+$P(\opt=1\mid\text{non-empty})$ is $0.45$, $0.32$, $0.28$ and $0.29$ for $m=1000$ to
+$64000$, decided exactly for every core. With 18 and 7 non-empty cores at the two largest
+sizes, ``approaches a constant near $0.3$'' is a hypothesis, not a finding.
+
+E7 explains the mechanism by computing $C(e)$ for every edge of 280 near-critical cores
+(Table~\ref{tab:e7}, Figure~\ref{fig:fragility}). Call an edge a \emph{killer} if
+$C(e)=|\text{core}|-1$, i.e.\ stashing it alone peels everything.
+\begin{itemize}
+\item \textbf{Cascades are all-or-nothing.} In every cell, 61--78\% of core edges have
+  $C(e)\le10$, and in the pooled histogram no edge has a relative cascade size between
+  $0.30$ and $0.95$. An edge either starts a small local cascade or dissolves the whole
+  core.
+\item \textbf{Killers, when they exist, are common.} The median killer fraction is 8--25\%
+  of the core's edges. So random stashing is not hopeless on a core with killers; its large
+  stashes come from cores without killers and from non-killer stashes that change the core.
+\item \textbf{Degree-2 enriches for killers but cannot identify them.} Killers average
+  $S(e)\approx2.0$ against $1.3$ for other edges, but among edges of maximal $S$ only
+  20--51\% are killers, falling to $0.20$ at $m=16000$. This is why degree-2 sits between
+  random and cascade search near the threshold.
+\end{itemize}
+
+\begin{table}[t]
+\centering\small
+\caption{E7: cascade anatomy of 40 non-empty cores per cell, with Wilson 95\% intervals.}
+\label{tab:e7}
+\begin{tabular}{@{}rlrccc@{}}
+\toprule
+$m$ & $\alpha$ & mean core & $P(\text{has killer})$ & median killer frac. & $P(\text{killer}\mid\max S)$\\
+\midrule
+1000 & 0.81 & 343 & 0.53 [0.38, 0.67] & 25\% & 0.47\\
+1000 & 0.82 & 373 & 0.18 [0.09, 0.32] & 20\% & 0.51\\
+1000 & 0.83 & 408 & 0.08 [0.03, 0.20] & 22\% & 0.48\\
+4000 & 0.815 & 1343 & 0.38 [0.24, 0.53] & 18\% & 0.42\\
+4000 & 0.82 & 1372 & 0.35 [0.22, 0.50] & 13\% & 0.30\\
+4000 & 0.825 & 1488 & 0.08 [0.03, 0.20] & 18\% & 0.28\\
+16000 & 0.82 & 5428 & 0.23 [0.12, 0.38] & 8\% & 0.20\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fragility.png}
+\caption{E7. Left: distribution of the relative cascade size $C(e)/(|\text{core}|-1)$
+over all edges of near-critical cores (log scale); the right-hand spike is the killer
+edges. Middle: probability that a core has a killer edge, which equals $P(\opt=1)$, with
+Wilson 95\% intervals. Right: fraction of edges that are killers, one point per core that
+has at least one.}
+\label{fig:fragility}
+\end{figure}
+
+Killer edges play the same role as the root edge of Mitzenmacher and Nathan's stable block
+(Section~\ref{sec:background}): one stashed edge releases a large structure. In their
+reduction the structure is built by hand; here it appears in random hypergraphs just above
+the threshold. \student{this analogy is your observation; check it against the paper and
+phrase it carefully}
+
+% ---------------------------------------------------------------------
+\section{Discussion: does the stash choice matter?}
+\label{sec:discussion}
+
+\paragraph{Below the window, no.} At $\alpha\le0.80$ and $m\ge4000$, at least 98.8\% of
+graphs peel with at most one stashed edge even under random stashing. At $m=1000$ the
+lower edge of the window already reaches $0.80$: 22\% of graphs have a non-empty core there,
+and $P(\text{stash}\le1)$ is $0.82$ under random against $0.91$ under full cascade.
+(These are unconditional probabilities over all graphs.)
+
+\paragraph{Above the window, no.} For $\alpha\ge0.86$ every rule's stash grows linearly:
+stash$/m$ for the best rule is about $0.012$--$0.014$ at $\alpha=0.86$, $0.031$--$0.033$ at
+$0.90$ and $0.096$--$0.097$ at $1.0$, nearly independent of $m$. For the optimum itself we
+can prove linearity only for $\alpha\gtrsim0.95$, where Fact~\ref{fact:lb} alone gives
+$\opt/m\ge0.023$ at $\alpha=0.95$ and $\ge0.060$ at $\alpha=1$. Between about $0.83$ and
+$0.92$ our best certified lower bound is a constant (at most 3), while every heuristic uses
+$\Theta(m)$ edges. Whether the optimum is linear there is open.
+
+\paragraph{Inside the window, yes, but the window is small.} At $\alpha=0.82$ a better rule
+raises budget-4 success from $0.55$ to $0.85$ at $m=1000$, from $0.40$ to $0.70$ at
+$m=4000$ and from $0.20$ to $0.56$ at $m=16000$. But the window has width $\Theta(m^{-1/2})$
+in our data, and a designer can step out of it cheaply: lowering the load from $0.82$ to
+$0.80$ (about 2.5\% more buckets) gives $\ge98.8\%$ success with random stashing and $s=1$
+at $m\ge4000$. Above the window the sensible response is not a bigger stash but a better
+placement algorithm: cuckoo insertion or matching works up to $\alpha\approx0.918$.
+
+\paragraph{Verdict.} The sceptical view is largely right. Small budgets suffice below the
+threshold whatever the rule, every rule needs a linear stash above it, and the rule
+changes practical outcomes only in a critical window whose width shrinks like $m^{-1/2}$.
+What this study adds is a quantified exception and a mechanism: inside the window, the rule
+changes budget-4 success by up to $0.36$ at realistic sizes, because near-critical giant
+cores are often removable by a single edge that only cascade search reliably finds.
+
+% ---------------------------------------------------------------------
+\section{Limitations and future work}
+
+\begin{itemize}
+\item \textbf{Finite sizes.} $m\le64000$ in E1 and E6, $m\le16000$ in E2. The $m^{-1/2}$
+  scaling is an empirical fit over a 64-fold range, not a theorem, and the large-$m$ gain
+  and $P(\opt=1)$ estimates rest on few graphs.
+\item \textbf{Exact optima only on easy instances.} Ratios are conditional on $\opt\le4$ for
+  small components and $\opt\le2$ for large ones, and the counting bound is $O(1)$ for
+  $\alpha<0.92$.
+\item \textbf{Is $\opt$ linear for $0.83\lesssim\alpha\lesssim0.92$?} This is the most
+  natural theoretical follow-up. An LP relaxation or a sharper combinatorial lower bound
+  could settle it.
+\item \textbf{Other rules and settings.} We did not test deeper lookahead, LP rounding, or
+  removing high-degree vertices, nor $d\ge4$, $k\ge3$, non-uniform keys or dynamic
+  insertions and deletions.
+\item \textbf{Timing} is single-run CPython wall-clock; operation counts are the robust
+  measure of cost.
+\item \textbf{Literature.} We did not survey prior implementation studies of stash
+  selection. \student{search for prior work before submission}
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Conclusion}
+
+We asked when choosing a near-minimal stash matters for peeling random 3-uniform
+hypergraphs. It matters only in the critical window around $\alpha_c\approx0.818$, where a
+cascade-search rule can raise the success rate under a four-key budget by up to $0.36$;
+that window shrinks like $m^{-1/2}$, and outside it every rule gives the same outcome. The
+effect comes from all-or-nothing cascades: near-critical cores are giant but often
+collapse when one well-chosen edge is removed.
+
+% ---------------------------------------------------------------------
+\section*{Statement on the use of AI tools}
+\addcontentsline{toc}{section}{Statement on the use of AI tools}
+
+\student{Rewrite this section yourself. It must be accurate about what you did; the parts
+in brackets are things only you can state.}
+
+All code, tests, experiment configurations and figures in this project, the first version
+of the analysis, and the first draft of this report were produced by an AI coding assistant
+(Claude, in Claude Code) from my proposal, the instructor's feedback and the assigned
+paper. The full record, including the key prompts and every correction made during the
+work, is in \texttt{AI\_USE\_LOG.md} in the repository.
+
+During the work the assistant's own checks caught several errors, all recorded in the log:
+a test with too small a stash limit, a vacuous assertion, an exact test that under-reported
+a proven lower bound, and several numbers in the first analysis draft that were rounded the
+wrong way or over-generalised (for example, a paired win rate stated as ``$\ge94\%$'' that
+is actually $\ge86\%$). The E1 window-width claim was also corrected after E6 showed it was
+limited by grid resolution.
+
+\student{State what you verified yourself, e.g.: which proofs (Facts 1--4, Lemma 1) you
+re-derived by hand; that you re-ran the test suite and the presets on your own machine and
+whether the numbers matched; which parts of the code you read line by line; which
+citations you checked.}
+
+Appendix~\ref{app:prompts} reproduces the key prompts.
+
+% ---------------------------------------------------------------------
+\note{every reference below was written from memory or from the proposal; check authors,
+titles, venues, years and pages before submitting}
+\begin{thebibliography}{99}
+
+\bibitem{DGMMPR10} M.~Dietzfelbinger, A.~Goerdt, M.~Mitzenmacher, A.~Montanari, R.~Pagh and
+M.~Rink. Tight thresholds for cuckoo hashing via XORSAT. In \emph{ICALP}, 2010.
+
+\bibitem{DM08} A.~Dembo and A.~Montanari. Finite size scaling for the core of large random
+hypergraphs. \emph{Annals of Applied Probability}, 18(5), 2008.
+
+\bibitem{FM12} A.~Frieze and P.~Melsted. Maximum matchings in random bipartite graphs and
+the space utilization of cuckoo hash tables. \emph{Random Structures \& Algorithms}, 41(3),
+2012.
+
+\bibitem{FP10} N.~Fountoulakis and K.~Panagiotou. Orientability of random hypergraphs and
+the power of multiple choices. In \emph{ICALP}, 2010.
+
+\bibitem{KMW09} A.~Kirsch, M.~Mitzenmacher and U.~Wieder. More robust hashing: cuckoo
+hashing with a stash. \emph{SIAM Journal on Computing}, 39(4), 2009.
+
+\bibitem{MN16} M.~Mitzenmacher and V.~Nathan. Hardness of peeling with stashes.
+\emph{Information Processing Letters}, 2016.
+
+\bibitem{Mol05} M.~Molloy. Cores in random hypergraphs and Boolean formulas. \emph{Random
+Structures \& Algorithms}, 27(1), 2005.
+
+\bibitem{PR04} R.~Pagh and F.~F.~Rodler. Cuckoo hashing. \emph{Journal of Algorithms},
+51(2), 2004.
+
+\end{thebibliography}
+
+% ---------------------------------------------------------------------
+\appendix
+\section{Runtime versus quality}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{runtime_quality.png}
+\caption{E5: mean stash-phase time per non-empty graph against mean stash size, by rule.}
+\label{fig:runtime}
+\end{figure}
+
+\section{Key prompts}
+\label{app:prompts}
+
+\student{Select two or three prompts from \texttt{AI\_USE\_LOG.md} and the session
+transcripts, with a short summary of each response. The guide asks for this to be organised
+and limited.}
+
+\paragraph{Initial implementation prompt (abridged).} ``Implement, test, and experimentally
+evaluate the original project described in my proposal [Peeling with Stashes] \dots\ random
+$d$-uniform hypergraphs for $d=2,3$ \dots\ correct $k=2$ peeling with unit tests against a
+slower reference \dots\ Algorithm A random, B degree-2 $S(e)$, C cascade $C(e)$ with full
+and sampled candidates \dots\ exact validation \dots\ label UNKNOWN otherwise \dots\
+directly test the professor's objection \dots\ do not manufacture a conclusion \dots\
+record AI use.''
+
+\paragraph{Follow-up.} After seeing the results: keep the stash project, reframe it around
+``does stash choice matter?'', and add two experiments (critical-window scaling and the
+anatomy of fragile cores).
+
+\end{document}

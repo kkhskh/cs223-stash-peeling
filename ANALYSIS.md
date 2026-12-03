@@ -232,8 +232,10 @@ for components of up to 6000 edges (singletons) and 800 edges (pairs).
   others had ≳ 170 edges. At α ≥ 0.825 the median nonempty core already holds ~40% of the
   edges. There is no regime of "moderately sized" cores. Either the core is empty
   (occasionally a 2-edge accident), or it is giant.
-* The d = 2 control behaves as expected: P(acyclic) is a smooth function of α, not a
-  threshold, and it follows the limit √(1−2α)·e^(α+α²). So for d = 2, cycles (and stashes)
+* The d = 2 control behaves as expected: P(acyclic) falls continuously to 0 at α = 1/2,
+  and it follows the multigraph limit √(1−2α)·e^α. (An earlier version of this file and of
+  the figure used the simple-graph limit √(1−2α)·e^(α+α²), which ignores double edges and
+  does not fit the data; corrected 2026-12-03.) So for d = 2, cycles (and stashes)
   appear with constant probability at every load.
 
 ### E2 — heuristic quality on identical graphs (`figures/stash_comparison.png`, `summary_results.csv`, `exp2_paired_comparisons.csv`)
